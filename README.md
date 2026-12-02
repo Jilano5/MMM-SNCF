@@ -21,6 +21,16 @@ You can also try to play with [navitia playground](https://canaltp.github.io/nav
 You can enter this URL to start playing :
 `https://api.navitia.io/v1/coverage/fr-ne/journeys?from=stop_area%3ASTE%3ASA%3AOCE87286005&to=stop_area%3ASTE%3ASA%3AOCE87286583&`
 
+## WARNING (2026) : `sncf` coverage and new station ids
+Navitia tokens now only give access to the **`sncf`** coverage (`fr-ne` and other regional coverages return `401 authentication_error`),
+and the old station ids (`stop_area:OCE:SA:87286005`, `stop_area:STE:SA:OCE87286005`) are no longer recognised (`404 no_origin_nor_destination`).
+
+Find the new id of your station with (replace the token and station name):
+```
+curl -H "Authorization: YOUR_TOKEN" "https://api.navitia.io/v1/coverage/sncf/places?q=Lille%20Flandres&type%5B%5D=stop_area"
+```
+and use the `id` field, for example Lille Flandres is now `stop_area:SNC:FR::LMU:77c5bfc0-cb0a-11e8-8bfa-f784c1c7c611:`.
+
 ## Installation
 
 Clone the git in the /modules folder of Magic Mirror and run the "npm install" command which will installed the required node modules
@@ -49,13 +59,13 @@ To use this module, add it to the modules array in the `config/config.js` file:
     position: 'top_right',
     header: 'Lille-Flandres to Orchies',
     config:{
-        departureStationUIC: "stop_area:OCE:SA:87286005",
-        arrivalStationUIC: "stop_area:OCE:SA:87286583",
+        departureStationUIC: "stop_area:SNC:FR::LMU:77c5bfc0-cb0a-11e8-8bfa-f784c1c7c611:", // Lille Flandres
+        arrivalStationUIC: "stop_area:SNC:FR::LMU:a7cbe870-cb0a-11e8-8bfa-f784c1c7c611:", // Orchies
         apiKey: "", // You must add your API key
 	numberDays: 2,
         dateFormat: 'dddd HH:mm', // display for example with french locale Jeudi 08:43
         displayCo2: true,
-        coverage: "fr-ne",
+        coverage: "sncf",
     }
 },
 ```

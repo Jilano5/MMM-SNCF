@@ -20,7 +20,7 @@ module.exports = NodeHelper.create({
 		* Calls processTransports on succesfull response.
 	*/
     updateTimetable: function () {
-        var url = "https://api.navitia.io/v1/coverage/" + this.config.coverage + "/journeys?from=" + this.config.departureStationUIC + "&to=" + this.config.arrivalStationUIC + "&datetime=" + moment().toISOString() + "&count=" + this.config.numberDays + "&max_nb_transfers=" + this.config.maxNbTransfers;
+        var url = "https://api.navitia.io/v1/coverage/" + (this.config.coverage || "sncf") + "/journeys?from=" + encodeURIComponent(this.config.departureStationUIC) + "&to=" + encodeURIComponent(this.config.arrivalStationUIC) + "&datetime=" + moment().toISOString() + "&count=" + this.config.numberDays + "&max_nb_transfers=" + this.config.maxNbTransfers;
 
         if (this.config.debugging) console.log(url);
 
@@ -37,7 +37,9 @@ module.exports = NodeHelper.create({
         // from the documentation of the api, it'll be mandatory in next version of the api
         request.end(function (r) {
             if (r.error) {
-                if (this.config.debugging) {
+                // Always log API errors (bad token, unknown station, wrong coverage...)
+                console.log("MMM-SNCF : " + r.error + (r.body && r.body.error ? " - " + JSON.stringify(r.body.error) : (r.body && r.body.message ? " - " + r.body.message : "")));
+                if (self.config.debugging) {
                     console.log(self.name + " : " + r.error);
                     console.log(r.body); // Display error
                 }
@@ -48,7 +50,7 @@ module.exports = NodeHelper.create({
 
             if (retry) {
                 console.log("retrying");
-                self.scheduleUpdate((self.loaded) ? -1 : this.config.retryDelay);
+                self.scheduleUpdate((self.loaded) ? -1 : self.config.retryDelay);
             }
         });
     },
@@ -166,7 +168,7 @@ module.exports = NodeHelper.create({
                         }
 
                         this.transports.push({
-                            name: ride.display_informations !== undefined ? ride.display_informations.commercial_mode + " N°" + ride.display_informations.headsign : "ND",
+                            name: ride.display_informations !== undefined ? ride.display_informations.commercial_mode + " N°" + (ride.display_informations.trip_short_name || ride.display_informations.headsign) : "ND",
                             type: ride.type,
                             date: ride.type != "waiting" && date !== undefined ? moment(date).format(this.config.dateFormat) : null,
                             originalDate: ride.type != "waiting" && originalDate !== undefined ? moment(originalDate).format(this.config.dateFormat) : null,
