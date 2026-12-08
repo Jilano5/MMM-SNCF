@@ -116,15 +116,11 @@ Module.register("MMM-SNCF", {
                 var dateCell = document.createElement("td");
                 dateCell.className = "td-date";
 
-                if (transport.delay == 0 || transport.delay == null) {
+                if (transport.delay == null || transport.state == "NO_SERVICE") {
                     dateCell.innerHTML = transport.date;
                 }
                 else {
-                    dateCell.innerHTML = "<span class='old-horaire'>" + transport.originalDate + "</span>";
-
-                    if (transport.disruptionInfo !== null) {
-                        dateCell.innerHTML += "<br /><span>" + transport.disruptionInfo.amended_departure_time + "</span>"; // Nouvelle heure de départ
-                    }
+                    dateCell.innerHTML = "<span class='old-horaire'>" + transport.originalDate + "</span><br /><span>" + transport.date + "</span>"; // Nouvelle heure de départ
                 }
 
                 row.appendChild(dateCell);
@@ -156,17 +152,14 @@ Module.register("MMM-SNCF", {
                 else if (transport.state == "NO_SERVICE") {
                     stateCell.innerHTML = "<span class='deleted'><i class='fa fa-ban' aria-hidden='true'></i>&nbsp" + this.translate("deleted") + "</span>";
                 }
-                else if (transport.state != "") {
-                    stateCell.innerHTML = "<span class='state'><i class='fa fa-exclamation-triangle aria-hidden='true'></i>&nbsp" + transport.state + "</span>";
-                }
-                else if (transport.delay != "" && transport.delay !== null) {
+                else if (transport.delay != null) {
                     stateCell.innerHTML = "<span class='state'><i class='fa fa-clock-o' aria-hidden='true'></i>&nbsp" + this.translate("delay") + "&nbsp" + transport.delay + "</span>";
                 }
                 else {
                     stateCell.innerHTML = "<span class='on-time'>" + this.translate("on_time") + "</span>";
                 }
 
-                if (transport.disruptionInfo !== null) {
+                if (transport.type != "waiting" && transport.disruptionInfo && transport.disruptionInfo.cause) {
                     stateCell.innerHTML += "<br /><span class='disruption-cause'>" + transport.disruptionInfo.cause + "</span>";
                 }
 

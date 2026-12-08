@@ -20,7 +20,7 @@ module.exports = NodeHelper.create({
 		* Calls processTransports on succesfull response.
 	*/
     updateTimetable: function () {
-        var url = "https://api.navitia.io/v1/coverage/" + (this.config.coverage || "sncf") + "/journeys?from=" + encodeURIComponent(this.config.departureStationUIC) + "&to=" + encodeURIComponent(this.config.arrivalStationUIC) + "&datetime=" + moment().toISOString() + "&count=" + this.config.numberDays + "&max_nb_transfers=" + this.config.maxNbTransfers;
+        var url = "https://api.navitia.io/v1/coverage/" + (this.config.coverage || "sncf") + "/journeys?from=" + encodeURIComponent(this.config.departureStationUIC) + "&to=" + encodeURIComponent(this.config.arrivalStationUIC) + "&datetime=" + moment().toISOString() + "&count=" + this.config.numberDays + "&max_nb_transfers=" + this.config.maxNbTransfers + "&data_freshness=realtime";
 
         if (this.config.debugging) console.log(url);
 
@@ -55,28 +55,51 @@ module.exports = NodeHelper.create({
         });
     },
 
-    /* getDisruptionInfo()
-        * Retrieve informations from disruption and departure time
-        * argument disruption - list of all disruptions
-        * argument idSearched - Id which we want info
+    /* getSectionDisruption(ride, disruptions)
+        * Returns the disruption impacting this section at its departure stop, or null.
+        * { status: "delayed" | "deleted" | ..., cause: string, effect: string }
     */
-    getDisruptionInfo: function (disruptions, idSearched) {
-        // Searching our disruption ID in all disruption
-        for (var i = 0; i < disruptions.length; i++) {
-            if (disruptions[i].disruption_id == idSearched) {
-                var _disruptionInfo = {};
-                // Searching our depart stop in List of impacted stops
-                var _impactedStops = disruptions[i].impacted_objects[0].impacted_stops;
-                for (var j = 0; j < _impactedStops.length; j++) {
-                    if (_impactedStops[j].stop_point.id == this.config.departureStationUIC) {
-                        _disruptionInfo['amended_departure_time'] = _impactedStops[j].amended_departure_time;
-                        _disruptionInfo['cause'] = _impactedStops[j].cause;
+    getSectionDisruption: function (ride, disruptions) {
+        if (!disruptions || !disruptions.length) return null;
 
-                        return _disruptionInfo;
+        var links = [].concat(
+            (ride.display_informations && ride.display_informations.links) || [],
+            ride.links || []
+        );
+        var ids = links.filter(function (l) { return l.type == "disruption"; }).map(function (l) { return l.id; });
+        if (!ids.length) return null;
+
+        var fromStopPoint = ride.from && ride.from.stop_point ? ride.from.stop_point : null;
+        var fromStopPointId = fromStopPoint ? fromStopPoint.id : null;
+        var fromStopAreaId = fromStopPoint && fromStopPoint.stop_area ? fromStopPoint.stop_area.id : (ride.from && ride.from.stop_area ? ride.from.stop_area.id : null);
+
+        for (var i = 0; i < disruptions.length; i++) {
+            var d = disruptions[i];
+            if (ids.indexOf(d.id) < 0 && ids.indexOf(d.disruption_id) < 0) continue;
+
+            var objects = d.impacted_objects || [];
+            for (var j = 0; j < objects.length; j++) {
+                var stops = objects[j].impacted_stops || [];
+                for (var k = 0; k < stops.length; k++) {
+                    var sp = stops[k].stop_point || {};
+                    var match = (fromStopPointId && sp.id == fromStopPointId) ||
+                        (fromStopAreaId && sp.stop_area && sp.stop_area.id == fromStopAreaId);
+
+                    if (match) {
+                        // only relevant if our departure stop is actually affected
+                        if (stops[k].departure_status == "unchanged" || stops[k].stop_time_effect == "unchanged") return null;
+
+                        return {
+                            status: stops[k].departure_status || stops[k].stop_time_effect || "",
+                            cause: stops[k].cause || d.cause || "",
+                            effect: d.severity ? d.severity.effect : ""
+                        };
                     }
                 }
             }
         }
+
+        return null;
     },
 
     /* processTransports(data)
@@ -109,74 +132,38 @@ module.exports = NodeHelper.create({
                     var ride = nextTrain.sections[j];
 
                     if (ride.mode != "walking") {
-                        var date = ride.departure_date_time;
-                        var originalDate = ride.base_departure_date_time;
-                        var alert = "";
+                        var NAVITIA_FORMAT = "YYYYMMDDTHHmmss";
+                        var realDeparture = ride.departure_date_time ? moment(ride.departure_date_time, NAVITIA_FORMAT) : null;
+                        var baseDeparture = ride.base_departure_date_time ? moment(ride.base_departure_date_time, NAVITIA_FORMAT) : realDeparture;
 
-                        // on récupère l'id de la disruptionMessage
-                        var idDisruption = 0;
-
-                        if (alert.length > 0) {
-                            if (alert[0].type == 'disruption') {
-                                idDisruption = alert[0].id;
-                            }
-                        }
-
-                        // on parcours les disruption jusqu'a retrouver la bonne
-                        var disruptionInfo = null;
-
-                        if (disruptions.length > 0) {
-                            disruptionInfo = {};
-
-                            // Searching our disruption ID in all disruption
-                            for (var k = 0; k < disruptions.length; k++) {
-                                if (disruptions[k].disruption_id == idDisruption) {
-                                    // Searching our depart stop in List of impacted stops
-                                    var impactedStops = disruptions[k].impacted_objects[0].impacted_stops;
-
-                                    for (var l = 0; l < impactedStops.length; l++) {
-                                        if (impactedStops[l].stop_point.id == this.config.departureStationUIC) {
-                                            disruptionInfo['amended_departure_time'] = date.substring(0, 9) + impactedStops[l].amended_departure_time;
-                                            disruptionInfo['amended_departure_time'] = disruptionInfo['amended_departure_time'].substring(disruptionInfo['amended_departure_time'].lastIndexOf(" ") + 1);
-                                            disruptionInfo['amended_departure_time'] = moment(disruptionInfo['amended_departure_time']).format(this.config.dateFormat);
-                                            disruptionInfo['cause'] = impactedStops[l].cause;
-
-                                            if (this.config.debugging) console.log(disruptionInfo);
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        if (disruptionInfo !== null && disruptionInfo.hasOwnProperty("amended_departure_time")) {
-                            date = disruptionInfo.amended_departure_time;
-                            date = date.substring(date.lastIndexOf(" ") + 1);
-                        }
-                        else {
-                            date = date.substring(date.lastIndexOf(" ") + 1);
-                        }
-
+                        // Delay at OUR departure stop, computed from real vs theoretical time of this section
                         var delay = 0;
-
-                        if (originalDate !== undefined && date !== undefined) {
-                            if (this.config.debugging) console.log("Date : " + date);
-                            if (this.config.debugging) console.log("Original date : " + originalDate);
-
-                            originalDate = originalDate.substring(originalDate.lastIndexOf(" ") + 1);
-
-                            delay = moment(date).diff(moment(originalDate), "minutes");
+                        if (realDeparture && baseDeparture) {
+                            delay = Math.max(0, realDeparture.diff(baseDeparture, "minutes"));
                         }
+
+                        var disruptionInfo = self.getSectionDisruption(ride, disruptions);
+                        var state = "";
+
+                        if (disruptionInfo !== null && disruptionInfo.status == "deleted") {
+                            state = "NO_SERVICE";
+                        }
+                        else if (delay > 0) {
+                            state = "DELAYED";
+                        }
+
+                        if (this.config.debugging) console.log("Departure : " + ride.departure_date_time + " / base : " + ride.base_departure_date_time + " / delay : " + delay + " / state : " + state);
 
                         this.transports.push({
                             name: ride.display_informations !== undefined ? ride.display_informations.commercial_mode + " N°" + (ride.display_informations.trip_short_name || ride.display_informations.headsign) : "ND",
                             type: ride.type,
-                            date: ride.type != "waiting" && date !== undefined ? moment(date).format(this.config.dateFormat) : null,
-                            originalDate: ride.type != "waiting" && originalDate !== undefined ? moment(originalDate).format(this.config.dateFormat) : null,
+                            date: ride.type != "waiting" && realDeparture ? realDeparture.format(this.config.dateFormat) : null,
+                            originalDate: ride.type != "waiting" && baseDeparture ? baseDeparture.format(this.config.dateFormat) : null,
                             destination: self.findDestination(ride),
                             duration: self.timeFormatting(ride.duration / 60), // duration in minutes
                             delay: self.timeFormatting(delay),
                             disruptionInfo: disruptionInfo,
-                            state: nextTrain.status,
+                            state: state,
                             endOfJourney: self.isEndOfTheDay(ride.to),
                             c02: self.c02Emission(ride.co2_emission.unit, ride.co2_emission.value),
                         });
